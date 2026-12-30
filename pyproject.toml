@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "saverecall"
+version = "0.1.0"
+description = "MCP server that turns the reels you saved into lessons Claude can search, and drafts replies to your Instagram comments for you to approve"
+readme = "README.md"
+license = "MIT"
+keywords = ["mcp", "claude", "instagram", "reels", "second-brain", "short-form-video"]
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.4,<3", "av>=14", "numpy", "pillow>=10.1"]
+
+[project.optional-dependencies]
+speech = ["faster-whisper>=1.1"]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+saverecall = "saverecall.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/saverecall"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]

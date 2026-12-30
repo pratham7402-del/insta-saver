@@ -1,0 +1,86 @@
+"""The command line: run the server, connect Instagram, approve replies."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import sys
+
+from . import __version__, instagram
+from .store import Store
+
+
+def clean(text: str) -> str:
+    """Drop control characters, so a comment cannot rewrite what the terminal shows."""
+    return "".join(c if c.isprintable() else " " for c in text or "")
+
+
+def connect() -> int:
+    print("Paste an access token for your own Instagram professional account. It is not shown as you type.")
+    print("Get one from your Meta app: Instagram > API setup with Instagram business login > Generate token.")
+    token = getpass.getpass("Token: ").strip()
+    if not token:
+        print("Nothing was saved.")
+        return 1
+    instagram.save_token(token)
+    print(f"Connected to @{clean(instagram.me().get('username', '?'))}. The token is stored on this computer only.")
+    return 0
+
+
+def replies() -> int:
+    with Store() as store:
+        drafts = store.drafts()
+        if not drafts:
+            print("No replies are waiting.")
+            return 0
+        for n, d in enumerate(drafts, 1):
+            text = d["draft"]
+            print(f"\n[{n} of {len(drafts)}] @{clean(d['username'])}: {clean(d['comment'])}")
+            while True:
+                print(f"  Reply: {clean(text)}")
+                choice = input("  [s]end, [e]dit, [d]iscard, [l]ater, [q]uit: ").strip().lower()
+                if choice == "e":
+                    text = input("  New reply: ").strip() or text
+                    continue
+                if choice in {"s", "d", "l", "q"}:
+                    break
+            if choice == "q":
+                break
+            if choice == "d":
+                store.mark(d["id"], "discarded", text)
+            if choice == "s":
+                # Marked first: if the answer from Instagram is lost, the reply must not go out twice.
+                store.mark(d["id"], "sending", text)
+                try:
+                    store.mark(d["id"], "sent", text, instagram.reply(d["comment_id"], text))
+                except instagram.InstagramError as error:
+                    print(f"  Not confirmed: {error} Check the post before trying again.", file=sys.stderr)
+                    continue
+                print("  Sent.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="saverecall", description="Search what you learned from the reels you saved.")
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("serve", help="run the MCP server (the default)")
+    commands.add_parser("connect", help="connect your own Instagram professional account")
+    commands.add_parser("replies", help="approve, edit or discard drafted replies")
+    command = parser.parse_args(argv).command or "serve"
+    if command == "serve":
+        from .server import server
+
+        server.run()
+        return 0
+    if not sys.stdin.isatty():
+        print(f"`saverecall {command}` needs a person at a terminal.", file=sys.stderr)
+        return 2
+    try:
+        return connect() if command == "connect" else replies()
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return 1

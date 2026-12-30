@@ -1,0 +1,169 @@
+"""The library: saved reels, the lessons taken from them, and reply drafts. One SQLite file on this computer."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS reels (
+    id TEXT PRIMARY KEY, url TEXT, author TEXT, saved_at INTEGER, file TEXT, seconds REAL,
+    transcript TEXT, watched_at INTEGER, summary TEXT
+);
+CREATE TABLE IF NOT EXISTS lessons (
+    id INTEGER PRIMARY KEY, reel_id TEXT NOT NULL REFERENCES reels(id), at REAL, lesson TEXT NOT NULL,
+    evidence TEXT NOT NULL, topic TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS lesson_words USING fts5(lesson, evidence, topic, tokenize='porter unicode61');
+CREATE TABLE IF NOT EXISTS replies (
+    id INTEGER PRIMARY KEY, comment_id TEXT NOT NULL UNIQUE, username TEXT, comment TEXT, draft TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft', created_at INTEGER NOT NULL, sent_id TEXT
+);
+"""
+COMMON = set(
+    "a an and are for from how in is it my of on or that the this to what when which with do i should me".split()
+)
+
+
+def home() -> Path:
+    path = Path(os.environ.get("SAVERECALL_HOME") or Path.home() / ".saverecall").expanduser()
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
+class Store:
+    def __init__(self, path: Path | None = None):
+        self.db = sqlite3.connect(path or home() / "library.db", timeout=20)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    def __enter__(self) -> Store:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.db.close()
+
+    def _all(self, sql: str, *args: Any) -> list[dict]:
+        return [dict(row) for row in self.db.execute(sql, args)]
+
+    # Reels
+
+    def add_reels(self, reels: list[dict]) -> int:
+        with self.db:
+            before = self.db.total_changes
+            self.db.executemany(
+                "INSERT OR IGNORE INTO reels (id, url, author, saved_at) VALUES (:id, :url, :author, :saved_at)", reels
+            )
+            return self.db.total_changes - before
+
+    def reel(self, reel_id: str) -> dict:
+        found = self._all("SELECT * FROM reels WHERE id = ?", reel_id)
+        if not found:
+            raise ValueError(f"No reel {reel_id!r} in the library.")
+        return found[0]
+
+    def watched(self, reel_id: str, file: str, seconds: float, transcript: list[dict]) -> None:
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO reels (id) VALUES (?)", (reel_id,))
+            self.db.execute(
+                "UPDATE reels SET file = ?, seconds = ?, transcript = ?, watched_at = ? WHERE id = ?",
+                (file, seconds, json.dumps(transcript), int(time.time()), reel_id),
+            )
+
+    def unwatched(self, limit: int) -> list[dict]:
+        return self._all(
+            "SELECT id, url, author, saved_at FROM reels WHERE watched_at IS NULL ORDER BY saved_at DESC LIMIT ?", limit
+        )
+
+    def counts(self) -> dict[str, int]:
+        return self._all(
+            "SELECT (SELECT count(*) FROM reels) AS reels, (SELECT count(watched_at) FROM reels) AS watched, "
+            "(SELECT count(DISTINCT reel_id) FROM lessons) AS with_lessons, (SELECT count(*) FROM lessons) AS lessons, "
+            "(SELECT count(*) FROM replies WHERE status = 'draft') AS reply_drafts"
+        )[0]
+
+    # Lessons
+
+    def add_lessons(self, reel_id: str, summary: str, lessons: list[dict]) -> int:
+        """Replace what was learned from one reel."""
+        if self.reel(reel_id)["watched_at"] is None:
+            raise ValueError("Watch this reel before saving lessons from it.")
+        seconds = self.reel(reel_id)["seconds"] or 0
+        for lesson in lessons:
+            if not lesson["lesson"].strip() or not lesson["evidence"].strip():
+                raise ValueError("Each lesson needs evidence: what was said or shown.")
+            if not 0 <= lesson["at"] <= seconds + 1:
+                raise ValueError(f"{lesson['at']} s is outside this reel, which lasts {seconds:.0f} s.")
+        with self.db:
+            self.db.execute(
+                "DELETE FROM lesson_words WHERE rowid IN (SELECT id FROM lessons WHERE reel_id = ?)", (reel_id,)
+            )
+            self.db.execute("DELETE FROM lessons WHERE reel_id = ?", (reel_id,))
+            self.db.execute("UPDATE reels SET summary = ? WHERE id = ?", (summary, reel_id))
+            for lesson in lessons:
+                row = self.db.execute(
+                    "INSERT INTO lessons (reel_id, at, lesson, evidence, topic, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (reel_id, lesson["at"], lesson["lesson"], lesson["evidence"], lesson["topic"], int(time.time())),
+                )
+                self.db.execute(
+                    "INSERT INTO lesson_words (rowid, lesson, evidence, topic) VALUES (?, ?, ?, ?)",
+                    (row.lastrowid, lesson["lesson"], lesson["evidence"], lesson["topic"]),
+                )
+        return len(lessons)
+
+    def search(self, question: str, limit: int) -> list[dict]:
+        words = [w for w in re.findall(r"\w+", question.lower()) if w not in COMMON]
+        if not words:
+            return []
+        match = " OR ".join(f'"{w}"*' for w in words)
+        return self._all(
+            "SELECT l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.file FROM lesson_words "
+            "JOIN lessons l ON l.id = lesson_words.rowid JOIN reels r ON r.id = l.reel_id "
+            "WHERE lesson_words MATCH ? ORDER BY bm25(lesson_words) LIMIT ?",
+            match,
+            limit,
+        )
+
+    def topics(self) -> list[dict]:
+        return self._all(
+            "SELECT topic, count(*) AS lessons, count(DISTINCT reel_id) AS reels FROM lessons "
+            "GROUP BY topic ORDER BY reels DESC, lessons DESC LIMIT 40"
+        )
+
+    def recent(self, hours: float) -> list[dict]:
+        return self._all(
+            "SELECT l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.summary FROM lessons l "
+            "JOIN reels r ON r.id = l.reel_id WHERE l.created_at >= ? ORDER BY l.reel_id, l.at",
+            int(time.time() - hours * 3600),
+        )
+
+    # Replies
+
+    def add_draft(self, comment_id: str, username: str, comment: str, draft: str) -> int:
+        with self.db:
+            old = self._all("SELECT id, status FROM replies WHERE comment_id = ?", comment_id)
+            if old and old[0]["status"] != "draft":
+                raise ValueError(f"This comment was already handled ({old[0]['status']}).")
+            self.db.execute(
+                "INSERT INTO replies (comment_id, username, comment, draft, created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (comment_id) DO UPDATE SET draft = excluded.draft",
+                (comment_id, username, comment, draft, int(time.time())),
+            )
+        return self._all("SELECT id FROM replies WHERE comment_id = ?", comment_id)[0]["id"]
+
+    def drafts(self) -> list[dict]:
+        return self._all("SELECT * FROM replies WHERE status = 'draft' ORDER BY id")
+
+    def handled(self) -> set[str]:
+        return {r["comment_id"] for r in self._all("SELECT comment_id FROM replies")}
+
+    def mark(self, reply_id: int, status: str, draft: str, sent_id: str | None = None) -> None:
+        with self.db:
+            self.db.execute(
+                "UPDATE replies SET status = ?, draft = ?, sent_id = ? WHERE id = ?", (status, draft, sent_id, reply_id)
+            )
