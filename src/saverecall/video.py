@@ -71,16 +71,22 @@ def _cuts(times: list[float], small: list[np.ndarray]) -> list[float]:
 
 
 def _pick(seconds: float, cuts: list[float], limit: int) -> list[float]:
-    """The hook, then the frame just after each cut, then even spacing to fill what is left."""
+    """The hook, the end, frames just after cuts, then the middle of the widest gaps, so no part goes unseen."""
     last = max(seconds - 0.15, 0)
-    chosen = [t for t in HOOK if t <= last]
+    chosen = sorted({*(t for t in HOOK if t <= last), last})
     shots = [c + 0.2 for c in cuts if c + 0.2 <= last]
-    room = limit - len(chosen) - 1
+    room = max((limit - len(chosen)) * 2 // 3, 0)
     if len(shots) > room:
-        shots = [shots[i] for i in np.linspace(0, len(shots) - 1, max(room, 0)).astype(int)]
-    for t in [last, *shots, *np.linspace(0, last, limit)]:
-        if len(chosen) < limit and all(abs(t - c) >= 0.4 for c in chosen):
-            chosen.append(float(t))
+        shots = [shots[i] for i in np.linspace(0, len(shots) - 1, room).astype(int)]
+    for t in shots:
+        if all(abs(t - c) >= 0.4 for c in chosen):
+            chosen.append(t)
+    while len(chosen) < limit:
+        chosen.sort()
+        gap, start = max(((b - a, a) for a, b in pairwise(chosen)), default=(0, 0))
+        if gap < 0.8:
+            break
+        chosen.append(start + gap / 2)
     return sorted(chosen)
 
 
@@ -135,6 +141,36 @@ def watch(path: Path, frames: int = 24) -> Video:
     except av.error.FFmpegError as error:
         raise ValueError(f"This file could not be read as a video ({error}).") from error
     return Video(round(seconds, 1), width, height, cuts, _sheets(picked), [round(t, 1) for t, _ in picked], audio)
+
+
+def strip(path: Path, height: int = 190) -> bytes:
+    """One JPEG: frames side by side, each from the middle of its equal share of the video."""
+    try:
+        with av.open(str(path)) as media:
+            stream = media.streams.video[0]
+            stream.codec_context.thread_type = "AUTO"
+            wide, tall = stream.codec_context.width, stream.codec_context.height
+            begin = float((stream.start_time or 0) * stream.time_base)
+            seconds = (
+                float(stream.duration * stream.time_base) if stream.duration else (media.duration or 0) / av.time_base
+            )
+            count = min(18, max(5, round(10 * tall / wide)))
+            cell = round(height * wide / tall)
+            sheet = Image.new("RGB", (cell * count, height), "black")
+            for n in range(count):
+                wanted = begin + (n + 0.5) * seconds / count
+                media.seek(int(wanted / stream.time_base), stream=stream)  # lands on the key frame before it
+                frame = None
+                for frame in media.decode(stream):
+                    if frame.time is None or frame.time >= wanted:
+                        break
+                if frame:
+                    sheet.paste(frame.to_image(width=cell, height=height), (n * cell, 0))
+    except av.error.FFmpegError as error:
+        raise ValueError(f"This file could not be read as a video ({error}).") from error
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=80)
+    return out.getvalue()
 
 
 @lru_cache(maxsize=1)

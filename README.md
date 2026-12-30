@@ -1,5 +1,7 @@
 # saverecall
 
+<!-- mcp-name: io.github.pratham7402-del/saverecall -->
+
 You saved hundreds of reels. saverecall lets Claude watch them, keep what they teach, and answer from them later.
 
 > "Watch my new reels."
@@ -39,6 +41,15 @@ mkdir -p ~/.claude/skills && cp -r skills/saverecall ~/.claude/skills/
 The first video with sound downloads a speech model (about 500 MB). Set `SAVERECALL_MODEL=tiny` for a small one, or
 install `.` instead of `'.[speech]'` to go without.
 
+### Dashboard
+
+Ask Claude to "open my saverecall dashboard", or run `.venv/bin/saverecall dashboard`. Each reel is a strip of film, marked
+at the seconds its lessons came from. Click a lesson to play that moment. You can filter by topic, search, see how your
+own posts did, and send or discard drafted replies.
+
+It runs on your computer and nothing is uploaded. Every run has its own key, so other websites and other computers cannot
+open it.
+
 ### Every night
 
 Run this from cron or launchd, and ask for the summary in the morning:
@@ -54,7 +65,8 @@ Claude can read the comments on **your own** posts and draft answers. It has no 
 
 ```sh
 .venv/bin/saverecall connect    # once, with a token from your own Meta app
-.venv/bin/saverecall replies    # send, edit or discard each draft
+.venv/bin/saverecall dashboard  # send, edit or discard each draft
+.venv/bin/saverecall replies    # or do it in the terminal
 ```
 
 This uses Meta's
@@ -67,8 +79,8 @@ for post numbers, `instagram_business_manage_insights`. It is stored in a file o
 - **Pretend to be you.** There is no automatic following, liking or commenting on other accounts, and no way around
   Instagram's checks. That misleads people and gets accounts restricted.
 - **Download reels.** Instagram's terms restrict automated collection, so you bring the files.
-- **Protect you from yourself.** An agent with full access to your terminal could still open the approval step. Keep that
-  command out of what you allow it to run.
+- **Protect you from yourself.** An agent with full access to your terminal or browser could still press send for you. Keep
+  `saverecall` commands and the dashboard page out of what you allow it to use.
 
 ## Tools
 
@@ -79,6 +91,7 @@ for post numbers, `instagram_business_manage_insights`. It is stored in a file o
 | `watch_reel` | Frames, cuts, pace and speech of one video |
 | `save_lessons` | Keep what it teaches, with evidence |
 | `search_lessons` | Search every lesson |
+| `open_dashboard` | Open the dashboard in your browser |
 | `recent_lessons` | What was learned lately |
 | `my_posts` | Your own posts and their numbers |
 | `comments_to_answer` | Unanswered comments on your posts |
@@ -87,4 +100,4 @@ for post numbers, `instagram_business_manage_insights`. It is stored in a file o
 To analyse a single link in more depth, see [watchreel](https://github.com/chevgan/watchreel). To publish and manage
 accounts, see [instagram-mcp](https://github.com/adelaidasofia/instagram-mcp).
 
-MIT licensed. Not affiliated with Meta or Instagram.
+MIT licensed; the Archivo font is under the SIL Open Font License. Not affiliated with Meta or Instagram.

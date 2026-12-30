@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+import threading
 
 from . import __version__, instagram
 from .store import Store
@@ -47,12 +48,10 @@ def replies() -> int:
             if choice == "q":
                 break
             if choice == "d":
-                store.mark(d["id"], "discarded", text)
+                store.discard(d["id"])
             if choice == "s":
-                # Marked first: if the answer from Instagram is lost, the reply must not go out twice.
-                store.mark(d["id"], "sending", text)
                 try:
-                    store.mark(d["id"], "sent", text, instagram.reply(d["comment_id"], text))
+                    instagram.send_draft(store, d["id"], text)
                 except instagram.InstagramError as error:
                     print(f"  Not confirmed: {error} Check the post before trying again.", file=sys.stderr)
                     continue
@@ -67,11 +66,23 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("serve", help="run the MCP server (the default)")
     commands.add_parser("connect", help="connect your own Instagram professional account")
     commands.add_parser("replies", help="approve, edit or discard drafted replies")
+    commands.add_parser("dashboard", help="open your library and drafted replies in the browser")
     command = parser.parse_args(argv).command or "serve"
     if command == "serve":
         from .server import server
 
         server.run()
+        return 0
+    if command == "dashboard":
+        from . import dashboard
+
+        address = dashboard.start()
+        print(f"Your dashboard: {address}\nOnly this computer can open it. Press Ctrl-C to close it.", flush=True)
+        dashboard.show(address)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            print()
         return 0
     if not sys.stdin.isatty():
         print(f"`saverecall {command}` needs a person at a terminal.", file=sys.stderr)

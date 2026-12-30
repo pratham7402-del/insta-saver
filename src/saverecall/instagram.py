@@ -1,7 +1,7 @@
 """Meta's official Instagram API, for your own professional account.
 
 Reads your posts, their numbers and their comments. The only thing that can change anything is `reply`, which the MCP
-server never calls: it is used by `saverecall replies`, where a person approves each one.
+server never calls: it is used by `saverecall replies` and the dashboard, where a person approves each one.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .store import home
+from .store import Store, home
 
 API = "https://graph.instagram.com/v27.0"
 METRICS = "views,reach,saved,shares,likes,comments,ig_reels_avg_watch_time,reels_skip_rate"
@@ -28,6 +28,10 @@ def save_token(token: str) -> None:
     path.unlink(missing_ok=True)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
         file.write(token.strip())
+
+
+def connected() -> bool:
+    return (home() / "instagram-token").is_file()
 
 
 def _token() -> str:
@@ -94,3 +98,12 @@ def comment(comment_id: str) -> dict:
 
 def reply(comment_id: str, message: str) -> str:
     return _call(f"{_id(comment_id)}/replies", "POST", message=message)["id"]
+
+
+def send_draft(store: Store, reply_id: int, text: str) -> None:
+    """Send one approved draft. It is claimed first: if Instagram's answer is lost, it must not go out twice."""
+    if not text.strip() or len(text) > 1000:
+        raise ValueError("A reply needs between 1 and 1000 characters.")
+    _token()  # not connected: say so while it is still a draft
+    comment_id = store.claim(reply_id, text)
+    store.mark(reply_id, "sent", text, reply(comment_id, text))

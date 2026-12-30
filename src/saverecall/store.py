@@ -122,8 +122,8 @@ class Store:
             return []
         match = " OR ".join(f'"{w}"*' for w in words)
         return self._all(
-            "SELECT l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.file FROM lesson_words "
-            "JOIN lessons l ON l.id = lesson_words.rowid JOIN reels r ON r.id = l.reel_id "
+            "SELECT l.id, l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.file "
+            "FROM lesson_words JOIN lessons l ON l.id = lesson_words.rowid JOIN reels r ON r.id = l.reel_id "
             "WHERE lesson_words MATCH ? ORDER BY bm25(lesson_words) LIMIT ?",
             match,
             limit,
@@ -142,6 +142,17 @@ class Store:
             int(time.time() - hours * 3600),
         )
 
+    def watched_reels(self) -> list[dict]:
+        """Every watched reel with its lessons, newest first."""
+        reels = self._all(
+            "SELECT id, url, author, saved_at, file, seconds, watched_at, summary FROM reels "
+            "WHERE watched_at IS NOT NULL ORDER BY watched_at DESC, id"
+        )
+        lessons: dict[str, list[dict]] = {}
+        for lesson in self._all("SELECT id, reel_id, at, lesson, evidence, topic FROM lessons ORDER BY at, id"):
+            lessons.setdefault(lesson.pop("reel_id"), []).append(lesson)
+        return [{**reel, "lessons": lessons.get(reel["id"], [])} for reel in reels]
+
     # Replies
 
     def add_draft(self, comment_id: str, username: str, comment: str, draft: str) -> int:
@@ -158,6 +169,24 @@ class Store:
 
     def drafts(self) -> list[dict]:
         return self._all("SELECT * FROM replies WHERE status = 'draft' ORDER BY id")
+
+    def unconfirmed(self) -> list[dict]:
+        """Replies that were sent off, but whose answer from Instagram never came back."""
+        return self._all("SELECT id, username, comment, draft FROM replies WHERE status = 'sending' ORDER BY id")
+
+    def claim(self, reply_id: int, text: str) -> str:
+        """Take a draft for sending, once. Returns the comment it answers."""
+        with self.db:
+            taken = self.db.execute(
+                "UPDATE replies SET status = 'sending', draft = ? WHERE id = ? AND status = 'draft'", (text, reply_id)
+            ).rowcount
+        if not taken:
+            raise ValueError("This reply was already handled.")
+        return self._all("SELECT comment_id FROM replies WHERE id = ?", reply_id)[0]["comment_id"]
+
+    def discard(self, reply_id: int) -> None:
+        with self.db:
+            self.db.execute("UPDATE replies SET status = 'discarded' WHERE id = ? AND status = 'draft'", (reply_id,))
 
     def handled(self) -> set[str]:
         return {r["comment_id"] for r in self._all("SELECT comment_id FROM replies")}

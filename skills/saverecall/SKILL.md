@@ -22,6 +22,10 @@ nothing is found, say so before adding general advice. Note when only one reel s
 
 With Instagram connected, `my_posts` shows whether a lesson worked for this user. A few posts are not proof.
 
+## Dashboard
+
+When the user wants to see or browse their library, use `open_dashboard`.
+
 ## Morning summary
 
 `recent_lessons`, then at most five points: what is new, what repeats across reels, and one thing to try today.
@@ -30,5 +34,5 @@ With Instagram connected, `my_posts` shows whether a lesson worked for this user
 
 `comments_to_answer`, then `draft_reply` for the ones worth answering. Write as the user's page does: short, specific to
 the comment, no invented facts, prices or promises. Skip spam. Leave complaints and personal matters to the user and say
-so. Then ask the user to run `saverecall replies`. Do not try to send, follow, like or comment elsewhere, and do not
+so. Then use `open_dashboard`, where the user sends or discards each one. Do not try to send, follow, like or comment elsewhere, and do not
 answer the approval prompt for them.

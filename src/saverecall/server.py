@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import __version__, importer, instagram, video
+from . import __version__, dashboard, importer, instagram, video
 from .store import Store
 
 LOCAL = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -29,8 +29,8 @@ server = MCPServer(
     version=__version__,
     instructions="Turns the reels a user saved into lessons they can search, and drafts replies to comments on their "
     "own posts. Answer questions about saved reels with search_lessons and cite the reel and time. Replies are only "
-    "ever drafted here: the user approves and sends them with `saverecall replies` in a terminal. There is no tool to "
-    "follow, like, or comment on other people's posts. " + OTHERS,
+    "ever drafted here: the user approves and sends them in the dashboard or with `saverecall replies`. There is no "
+    "tool to follow, like, or comment on other people's posts. " + OTHERS,
 )
 
 
@@ -67,6 +67,21 @@ def _videos() -> list[Path]:
     return sorted((p for p in files if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
+def videos_to_watch(store: Store) -> list[str]:
+    seen = {r["file"] for r in store._all("SELECT file FROM reels WHERE file IS NOT NULL")}
+    return [str(p) for p in _videos() if str(p.resolve()) not in seen]
+
+
+def posts_with_numbers(limit: int) -> list[dict]:
+    posts = instagram.posts(limit)
+    for post in posts:
+        try:
+            post["numbers"] = instagram.numbers(post["id"])
+        except instagram.InstagramError as error:
+            post["numbers_unavailable"] = str(error)
+    return posts
+
+
 def _file_id(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file:
@@ -86,8 +101,7 @@ def _link_id(link: str) -> str:
 def library() -> dict[str, Any]:
     """Show what is in the library: counts, topics, videos waiting to be watched, and saved links with no video yet."""
     with Store() as store:
-        seen = {r["file"] for r in store._all("SELECT file FROM reels WHERE file IS NOT NULL")}
-        waiting = [str(p) for p in _videos() if str(p) not in seen]
+        waiting = videos_to_watch(store)
         return {
             **store.counts(),
             "topics": store.topics(),
@@ -182,6 +196,13 @@ def search_lessons(
 
 
 @tool(LOCAL)
+def open_dashboard() -> dict[str, str]:
+    """Open the user's library, topics and drafted replies in their own browser. They approve replies there."""
+    dashboard.show(dashboard.start())
+    return {"opened": "The dashboard is open in the user's browser. It closes when this session ends."}
+
+
+@tool(LOCAL)
 def recent_lessons(hours: Annotated[float, Field(gt=0, le=24 * 90)] = 24) -> dict[str, Any]:
     """List lessons saved in the last hours, for a morning summary."""
     with Store() as store:
@@ -191,13 +212,7 @@ def recent_lessons(hours: Annotated[float, Field(gt=0, le=24 * 90)] = 24) -> dic
 @tool(ONLINE)
 def my_posts(limit: Annotated[int, Field(ge=1, le=25)] = 10) -> dict[str, Any]:
     """Show the user's own recent Instagram posts with their numbers, to compare with lessons from saved reels."""
-    posts = instagram.posts(limit)
-    for post in posts:
-        try:
-            post["numbers"] = instagram.numbers(post["id"])
-        except instagram.InstagramError as error:
-            post["numbers_unavailable"] = str(error)
-    return {"posts": posts}
+    return {"posts": posts_with_numbers(limit)}
 
 
 @tool(ONLINE)
@@ -226,4 +241,4 @@ def draft_reply(comment_id: str, reply: Annotated[str, Field(min_length=1, max_l
     found = instagram.comment(comment_id)
     with Store() as store:
         draft = store.add_draft(comment_id, found.get("username", ""), found.get("text", ""), reply.strip())
-    return {"draft": draft, "sent": False, "next": "The user runs `saverecall replies` in a terminal to approve it."}
+    return {"draft": draft, "sent": False, "next": "The user approves it in the dashboard (open_dashboard)."}

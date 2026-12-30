@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saverecall</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>saverecall</h1>
+    <nav aria-label="Pages">
+      <a href="#lessons">Lessons</a>
+      <a href="#replies">Replies <span id="reply-count"></span></a>
+      <a href="#posts">Your posts</a>
+    </nav>
+    <input id="search" type="search" placeholder="Search your lessons" aria-label="Search your lessons" autocomplete="off">
+  </div>
+</header>
+<main>
+  <p id="problem" role="alert" hidden></p>
+  <section id="lessons" hidden>
+    <aside>
+      <h2>Topics</h2>
+      <p class="quiet" id="topics-note">Lessons in each. Choose one to filter.</p>
+      <ul id="topics"></ul>
+      <button class="link" id="more-topics" hidden></button>
+    </aside>
+    <div>
+      <p id="status" class="quiet" aria-live="polite"></p>
+      <div id="reels"></div>
+      <button class="link" id="more-reels" hidden>Show more reels</button>
+    </div>
+  </section>
+  <section id="replies" class="narrow" hidden></section>
+  <section id="posts" hidden></section>
+</main>
+<dialog id="player" aria-label="Reel">
+  <video controls playsinline></video>
+  <div>
+    <p id="said"></p>
+    <p id="proof" class="quiet"></p>
+    <button class="link" id="close">Close</button>
+  </div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

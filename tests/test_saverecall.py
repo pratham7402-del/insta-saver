@@ -1,8 +1,10 @@
 import asyncio
+import http.client
 import json
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import pairwise
 from urllib.parse import parse_qs, urlparse
 
 import av
@@ -10,7 +12,7 @@ import numpy as np
 import pytest
 from mcp import Client
 
-from saverecall import cli, importer, instagram, video
+from saverecall import cli, dashboard, importer, instagram, video
 from saverecall.server import server
 from saverecall.store import Store
 
@@ -275,7 +277,7 @@ def test_no_tool_acts_on_other_accounts():
 
     assert asyncio.run(names()) == {
         "library", "import_saved", "watch_reel", "save_lessons", "search_lessons", "recent_lessons",
-        "my_posts", "comments_to_answer", "draft_reply",
+        "open_dashboard", "my_posts", "comments_to_answer", "draft_reply",
     }  # fmt: skip
 
 
@@ -290,3 +292,85 @@ def test_reply_is_not_sent_twice_when_the_answer_is_lost(fake_instagram, monkeyp
     cli.main(["replies"])
     with Store() as store:
         assert store.drafts() == []
+
+
+def test_no_part_of_a_long_video_goes_unseen():
+    for cuts in ([], [1.0, 2.0, 5.0], [n / 2 for n in range(2, 60)]):
+        times = video._pick(90, cuts, 24)
+        assert len(times) <= 24
+        assert max(b - a for a, b in pairwise(times)) < 90 / 7
+
+
+@pytest.fixture
+def visit(clip):
+    """A browser: opens the dashboard with its key, then sends the cookie it was given."""
+    learn(clip, link="https://www.instagram.com/reel/AbCdEfGhIjK/")
+    dashboard._running.cache_clear()
+    url = urlparse(dashboard.start())
+    jar = {}
+
+    def go(path, body=None, **headers):
+        web = http.client.HTTPConnection(url.netloc)
+        given = {"Host": url.netloc, "Cookie": jar.get("cookie", ""), **headers}
+        if body is not None:
+            given = {"Origin": f"http://{url.netloc}", **given}
+        web.request("GET" if body is None else "POST", path, body and json.dumps(body), given)
+        answer = web.getresponse()
+        return answer.status, dict(answer.getheaders()), answer.read()
+
+    assert go("/")[0] == go("/api/library")[0] == go("/video/AbCdEfGhIjK")[0] == go("/?key=wrong")[0] == 403
+    status, headers, _ = go(f"/?{url.query}")
+    assert (status, headers["Location"]) == (303, "/")
+    assert "HttpOnly; SameSite=Strict" in headers["Set-Cookie"]
+    jar["cookie"] = headers["Set-Cookie"].split(";")[0]
+    yield go
+    dashboard._running().shutdown()
+
+
+def test_dashboard_shows_the_library(visit, clip):
+    for path in ("/", "/app.js", "/style.css", "/archivo.woff2"):
+        assert visit(path)[0] == 200
+    library = json.loads(visit("/api/library")[2])
+    reel = library["reels"][0]
+    assert (reel["id"], reel["name"], reel["playable"], library["waiting"]) == ("AbCdEfGhIjK", "clip", True, 0)
+    assert json.loads(visit("/api/search?q=results")[2]) == [reel["lessons"][0]["id"]]
+    status, headers, picture = visit("/strip/AbCdEfGhIjK")
+    assert (status, headers["Content-Type"], picture[:2]) == (200, "image/jpeg", b"\xff\xd8")
+    whole = clip.read_bytes()
+    assert visit("/video/AbCdEfGhIjK")[2] == whole
+    status, headers, part = visit("/video/AbCdEfGhIjK", Range="bytes=100-199")
+    assert (status, part, headers["Content-Range"]) == (206, whole[100:200], f"bytes 100-199/{len(whole)}")
+    assert visit("/video/AbCdEfGhIjK", Range=f"bytes={len(whole)}-")[0] == 416
+    assert visit("/video/unknown")[0] == visit("/../../etc/hosts")[0] == 404
+    clip.unlink()
+    assert visit("/video/AbCdEfGhIjK")[0] == visit("/strip/AbCdEfGhIjK")[0] == 404
+
+
+def test_dashboard_sends_only_for_the_person_using_it(visit, fake_instagram):
+    draft = data(call("draft_reply", comment_id="17800000000000001", reply="Thanks!"))["draft"]
+    path = f"/api/replies/{draft}/send"
+    assert visit(path, {"text": "x"}, Origin="https://evil.example")[0] == 403
+    assert visit(path, {"text": "x"}, Host="evil.example")[0] == 403
+    assert visit(path, {"text": "x"}, Cookie="")[0] == 403
+    assert visit(path, {"text": "  "})[0] == visit(path, {})[0] == 400
+    assert not [r for r in fake_instagram if r[0] == "POST"]
+    assert visit(path, {"text": "Thank you!"})[0] == 200
+    assert visit(path, {"text": "Again"})[0] == 400
+    assert [r[2] for r in fake_instagram if r[0] == "POST"] == [{"message": ["Thank you!"]}]
+
+
+def test_opening_the_dashboard_does_not_give_claude_the_key(monkeypatch):
+    opened = []
+    monkeypatch.setattr(dashboard, "show", opened.append)
+    answer = str(call("open_dashboard"))
+    assert dashboard._running().key in opened[0]
+    assert dashboard._running().key not in answer
+    assert "127.0.0.1" not in answer
+
+
+def test_a_draft_is_kept_when_instagram_is_not_connected():
+    with Store() as store:
+        draft = store.add_draft("17800000000000001", "fan", "hi", "hello")
+        with pytest.raises(instagram.InstagramError, match="not connected"):
+            instagram.send_draft(store, draft, "hello")
+        assert len(store.drafts()) == 1
