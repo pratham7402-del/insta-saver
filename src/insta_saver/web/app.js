@@ -75,11 +75,13 @@ function skillItem(skill) {
 }
 
 function replyItem(reply) {
+  if (reply.status === "sending") return unconfirmed(reply);
   if (reply.status !== "draft") {
-    const state = { sent: "Sent", discarded: "Discarded", sending: "Not confirmed: check the post" }[reply.status];
+    const state = { sent: "Sent", discarded: "Discarded" }[reply.status];
     return item(reply.status === "sent" ? "check" : "message-circle", reply.draft, `To @${reply.username}: ${reply.comment}`, state);
   }
   const text = make("textarea", { value: reply.draft, maxLength: 1000, id: `draft-${reply.id}` });
+  text.dataset.from = reply.draft;
   const send = make("button", { className: "strong", textContent: "Send reply", disabled: !data.connected });
   const discard = make("button", { className: "quiet", textContent: "Discard" });
   const note = make("p", { textContent: data.connected ? "" : "Connect Instagram to send." });
@@ -91,7 +93,8 @@ function replyItem(reply) {
       await load();
       toast(`Reply sent to @${reply.username}`);
     } catch (error) {
-      note.textContent = error.message;
+      await load();  // it is a draft again, or it needs the person to look at the post
+      toast(error.message);
       text.disabled = discard.disabled = false;
       send.disabled = !data.connected;
     }
@@ -100,6 +103,28 @@ function replyItem(reply) {
   discard.addEventListener("click", () => discardSoon(reply.id));
   return make("div", { className: "reply" }, make("b", { textContent: `@${reply.username}: ` }), reply.comment,
     make("label", { textContent: "Your reply", htmlFor: text.id }), text, make("div", { className: "do" }, send, discard, note));
+}
+
+// Instagram's answer was lost, so only the person can tell whether the reply is there.
+function unconfirmed(reply) {
+  const there = make("button", { className: "strong", textContent: "It was sent" });
+  const missing = make("button", { className: "quiet", textContent: "It is not there" });
+  const answer = (button, what) => button.addEventListener("click", async () => {
+    there.disabled = missing.disabled = true;
+    try {
+      await ask(`/api/replies/${reply.id}/${what}`, {});
+      await load();
+    } catch (error) {
+      toast(error.message);
+    }
+    there.disabled = missing.disabled = false;
+  });
+  answer(there, "was-sent");
+  answer(missing, "not-sent");
+  return make("div", { className: "reply" }, make("b", { textContent: `@${reply.username}: ` }), reply.comment,
+    make("p", { textContent: `Your reply: ${reply.draft}` }),
+    make("p", { textContent: "Instagram did not confirm this one. Look at the post: is your reply there?" }),
+    make("div", { className: "do" }, there, missing));
 }
 
 // Discarding waits a few seconds, so it can be undone.
@@ -328,16 +353,16 @@ const VIEWS = {
     return ["Skills", `${word(list.length, "skill")} learnt`, names.length > 1 ? filters([null, ...names], chosen, (name) => { topic = name; }) : "", listPage(list, skillItem, howToStart())];
   },
   replies() {
-    const done = within(data.replies.filter((r) => r.status !== "draft").map((r) => ({ ...r, when: r.handled_at || r.created_at }))).sort(newestFirst);
-    const waiting = drafts();
-    return ["Replies", waiting.length ? `${waiting.length.toLocaleString()} waiting for you. Nothing is sent until you press Send.` : "Nothing is waiting for you.", listPage([...waiting, ...done], replyItem, howToReply())];
+    const done = within(data.replies.filter((r) => r.status !== "draft" && r.status !== "sending").map((r) => ({ ...r, when: r.handled_at || r.created_at }))).sort(newestFirst);
+    const waiting = drafts(), unsure = data.replies.filter((r) => r.status === "sending");
+    return ["Replies", waiting.length ? `${waiting.length.toLocaleString()} waiting for you. Nothing is sent until you press Send.` : "Nothing is waiting for you.", listPage([...unsure, ...waiting, ...done], replyItem, howToReply())];
   },
 };
 
 function draw() {
-  const edited = [...document.querySelectorAll("textarea")].map((t) => [t.id, t.value]);
+  const edited = [...document.querySelectorAll("textarea")].filter((t) => t.value !== t.dataset.from).map((t) => [t.id, t.value]);
   const first = Math.min(...[...reels(), ...skills()].map((x) => monthOf(x.when)), ...data.replies.map((r) => monthOf(r.created_at)), thisMonth());
-  if (month === null) month = Math.max(first, ...data.reels.map((r) => monthOf(r.watched_at)));
+  if (month === null) month = data.reels.length ? Math.max(...data.reels.map((r) => monthOf(r.watched_at))) : thisMonth();
   const [title, about, ...inside] = VIEWS[page]();
   document.querySelector("h1").textContent = title;
   $("about").textContent = about;

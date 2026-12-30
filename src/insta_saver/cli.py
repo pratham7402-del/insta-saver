@@ -28,13 +28,24 @@ def connect() -> int:
     if not token:
         print("Nothing was saved.")
         return 1
+    name = instagram.me(token).get("username", "?")  # a token that does not work is not kept
     instagram.save_token(token)
-    print(f"Connected to @{clean(instagram.me().get('username', '?'))}. The token is stored on this computer only.")
+    print(f"Connected to @{clean(name)}. The token is stored on this computer only. Connect again when it expires.")
     return 0
 
 
 def replies() -> int:
     with Store() as store:
+        for d in store.replies():
+            if d["status"] != "sending":
+                continue
+            print(f"\nInstagram never confirmed this reply to @{clean(d['username'])}: {clean(d['draft'])}")
+            seen = input("  Look at the post. Is it there? [y]es, [n]o, [l]ater: ").strip().lower()
+            if seen in {"y", "n"}:
+                try:
+                    store.resolve(d["id"], seen == "y")
+                except ValueError as error:
+                    print(f"  {error}")
         drafts = store.drafts()
         if not drafts:
             print("No replies are waiting.")
@@ -57,6 +68,9 @@ def replies() -> int:
             if choice == "s":
                 try:
                     instagram.send_draft(store, d["id"], text)
+                except instagram.NotSent as error:
+                    print(f"  Not sent, and still a draft: {error}", file=sys.stderr)
+                    continue
                 except instagram.InstagramError as error:
                     print(f"  Not confirmed: {error} Check the post before trying again.", file=sys.stderr)
                     continue

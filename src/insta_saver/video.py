@@ -47,7 +47,7 @@ def _scan(path: Path) -> tuple[list[float], list[np.ndarray], tuple[int, int], b
             now = frame.time - start
             if now > MAX_SECONDS:
                 raise ValueError("This video is longer than 15 minutes. Insta Saver is made for short videos.")
-            size = (frame.width, frame.height)
+            size = (frame.width, frame.height) if frame.rotation % 180 == 0 else (frame.height, frame.width)
             if now + 1e-6 >= due:
                 times.append(now)
                 small.append(frame.reformat(32, 32, "rgb24").to_ndarray().astype(np.int16))
@@ -104,6 +104,8 @@ def _frames(path: Path, wanted: list[float]) -> list[tuple[float, Image.Image]]:
             now = frame.time - start
             if left and now + 1e-6 >= left[0]:
                 image = frame.to_image()
+                if frame.rotation:  # phones store upright videos lying down
+                    image = image.rotate(frame.rotation, expand=True)
                 image.thumbnail((CELL, CELL * 2))
                 found.append((now, image))
                 while left and now + 1e-6 >= left[0]:

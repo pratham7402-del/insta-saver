@@ -1,16 +1,19 @@
 import asyncio
 import http.client
 import json
+import os
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from itertools import pairwise
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import av
 import numpy as np
 import pytest
 from mcp import Client
+from PIL import Image
 
 from insta_saver import cli, dashboard, importer, instagram, sample, video
 from insta_saver.server import server
@@ -183,10 +186,16 @@ def test_import_from_instagrams_export(tmp_path):
     assert data(call("import_saved", source=str(path))) == {"found": 3, "new": 0}
 
 
+class Seen(list):
+    def __init__(self):
+        self.pages = []  # put a number here to get that many more pages of comments
+
+
 @pytest.fixture
 def fake_instagram(monkeypatch):
     """Stands in for Meta's API and remembers every request."""
-    seen = []
+    seen = Seen()
+    extra = seen.pages
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -210,6 +219,10 @@ def fake_instagram(monkeypatch):
                 "/17800000000000001/replies": {"id": "17800000000000009"},
             }  # fmt: skip
             found = routes.get(url.path)
+            if url.path.endswith("/comments") and extra:
+                at = int(parse_qs(url.query).get("after", ["0"])[0])
+                more = {"next": "x", "cursors": {"after": str(at + 1)}} if at < extra[0] else {}
+                found = {"data": [{"id": str(17800000000001000 + at), "text": "hi", "username": "c"}], "paging": more}
             self.send_response(200 if found else 400)
             self.end_headers()
             self.wfile.write(json.dumps(found or {"error": {"message": "bad token SECRET"}}).encode())
@@ -292,6 +305,141 @@ def test_reply_is_not_sent_twice_when_the_answer_is_lost(fake_instagram, monkeyp
     cli.main(["replies"])
     with Store() as store:
         assert store.drafts() == []
+        reply = store.replies()[0]
+        with pytest.raises(ValueError, match="already handled"):
+            store.discard(reply["id"])
+        with pytest.raises(ValueError, match="in a minute"):
+            store.resolve(reply["id"], False)
+        store.db.execute("UPDATE replies SET handled_at = handled_at - 61")
+        store.db.commit()
+    answers(monkeypatch, "n", "q")
+    cli.main(["replies"])
+    with Store() as store:
+        assert len(store.drafts()) == 1  # the person says it is not there, so it can be sent again
+        store.claim(reply["id"], "Thanks!")
+        store.db.execute("UPDATE replies SET handled_at = 0")
+        store.resolve(reply["id"], True)
+        assert store.replies()[0]["status"] == "sent"
+
+
+@pytest.mark.parametrize("why", ["refused", "offline", "no address"])
+def test_a_reply_that_was_not_sent_stays_a_draft(fake_instagram, monkeypatch, why):
+    draft = data(call("draft_reply", comment_id="17800000000000001", reply="Thanks!"))["draft"]
+    works = instagram.API
+    monkeypatch.setattr(
+        instagram,
+        "API",
+        {"refused": works + "/nothing", "offline": "http://127.0.0.1:1", "no address": "http://x.invalid"}[why],
+    )
+    with Store() as store:
+        with pytest.raises(instagram.NotSent):
+            instagram.send_draft(store, draft, "Thank you!")
+        assert store.drafts()[0]["draft"] == "Thank you!"
+        monkeypatch.setattr(instagram, "API", works)
+        instagram.send_draft(store, draft, "Thank you!")
+        assert store.replies()[0]["status"] == "sent"
+
+
+def test_a_cut_off_answer_is_not_taken_for_a_refusal(monkeypatch):
+    class Cut(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.send_response(200)
+            self.send_header("content-length", "500")
+            self.end_headers()
+            self.wfile.write(b'{"id": ')
+
+    web = HTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    monkeypatch.setattr(instagram, "API", f"http://127.0.0.1:{web.server_port}")
+    instagram.save_token("SECRET")
+    with pytest.raises(instagram.InstagramError) as error:
+        instagram.reply("17800000000000001", "hi")
+    assert not isinstance(error.value, instagram.NotSent)
+    web.shutdown()
+
+
+def test_a_token_that_does_not_work_is_not_kept(home, monkeypatch):
+    monkeypatch.setattr(instagram, "API", "http://127.0.0.1:1")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda _: "garbage")
+    assert cli.main(["connect"]) == 1
+    assert not instagram.connected()
+
+
+def test_every_page_of_comments_is_read(fake_instagram):
+    fake_instagram.pages.append(3)
+    assert len(data(call("comments_to_answer"))["comments"]) == 4
+    fake_instagram.pages[0] = 99
+    answer = data(call("comments_to_answer"))
+    assert (len(answer["comments"]), answer["only_first_500_comments_read"]) == (10, ["p"])
+
+
+def test_copies_and_unreadable_files_are_not_watched_for_ever(clip):
+    clip.with_name("copy.mp4").write_bytes(clip.read_bytes())
+    broken = clip.with_name("broken.mp4")
+    broken.write_text("half a download")
+    for _ in range(3):
+        for file in data(call("library"))["videos_to_watch"][:1]:
+            try:
+                call("watch_reel", file=file)
+            except RuntimeError:
+                assert file == str(broken)
+    now = data(call("library"))
+    assert (now["videos_to_watch"], now["watched"]) == ([], 1)
+    assert now["videos_that_could_not_be_read"][0]["file"] == str(broken.resolve())
+    broken.write_bytes(clip.read_bytes() + b"x")  # the download finished
+    os.utime(broken, (1, 1))
+    assert data(call("library"))["videos_to_watch"] == [str(broken)]
+
+
+def test_phone_videos_are_turned_upright(monkeypatch):
+    class Frame:
+        def __init__(self, turn):
+            self.rotation, self.width, self.height, self.time = turn, 320, 180, 0.0
+
+        def to_image(self):
+            image = Image.new("RGB", (320, 180), "blue")
+            image.paste("red", (0, 0, 40, 180))  # the left edge as stored
+            return image
+
+    class Media:
+        def __init__(self, turn):
+            stream = SimpleNamespace(codec_context=SimpleNamespace(thread_type=""))
+            self.streams, self.turn = SimpleNamespace(video=[stream]), turn
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def decode(self, _):
+            return [Frame(self.turn)]
+
+    monkeypatch.setattr(video.av, "open", lambda _: Media(-90))
+    image = video._frames("x", [0.0])[0][1]
+    assert image.height > image.width
+    assert image.getpixel((image.width // 2, 3))[0] > 200  # turned clockwise, the left edge is on top
+
+
+def test_links_that_need_care(tmp_path, clip):
+    assert importer.from_text("https://www.instagram.com/share/reel/BAxyz12345/") == []
+    with pytest.raises(RuntimeError, match="hides which reel"):
+        call("import_saved", source="https://www.instagram.com/share/reel/BAxyz12345/")
+    long = "AbCdEfGhIjK" + "x" * 28
+    call("import_saved", source=f"https://www.instagram.com/reel/{long}/")
+    named = clip.rename(clip.with_name(f"my {long}.mp4"))
+    assert json.loads(call("watch_reel", file=str(named)).content[0].text)["reel_id"] == long
+    bad = tmp_path / "export.zip"
+    bad.write_text("no zip")
+    deep = tmp_path / "deep.json"
+    deep.write_text("[" * 200_000)
+    for path in (bad, deep):
+        with pytest.raises(RuntimeError, match="damaged or is not"):
+            call("import_saved", source=str(path))
 
 
 def test_no_part_of_a_long_video_goes_unseen():
@@ -342,6 +490,15 @@ def test_dashboard_shows_the_library(visit, clip):
     assert visit("/video/unknown")[0] == visit("/../../etc/hosts")[0] == 404
     clip.unlink()
     assert visit("/video/AbCdEfGhIjK")[0] == 404
+
+
+def test_dashboard_copes_with_other_cookies_and_odd_requests(visit):
+    jar = f"{dashboard._running().cookie}={dashboard._running().key}"
+    for before in ("theme=dark mode; ", 'x={"a": [1, 2]}; ', "=; ;"):
+        assert visit("/api/library", Cookie=before + jar)[0] == 200
+    assert visit("/api/library", Cookie=f"x{jar}")[0] == 403
+    assert visit("/api/replies/" + "9" * 30 + "/discard", {})[0] == 400
+    assert visit("/api/replies/7/discard", {})[0] == visit("/api/replies/7/was-sent", {})[0] == 400
 
 
 def test_dashboard_sends_only_for_the_person_using_it(visit, fake_instagram):

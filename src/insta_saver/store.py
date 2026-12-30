@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS replies (
     id INTEGER PRIMARY KEY, comment_id TEXT NOT NULL UNIQUE, username TEXT, comment TEXT, draft TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft', created_at INTEGER NOT NULL, sent_id TEXT, handled_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, reel_id TEXT, changed REAL, problem TEXT);
 """
 COMMON = set(
     "a an and are for from how in is it my of on or that the this to what when which with do i should me".split()
@@ -76,6 +77,27 @@ class Store:
                 "UPDATE reels SET file = ?, seconds = ?, transcript = ?, watched_at = ? WHERE id = ?",
                 (file, seconds, json.dumps(transcript), int(time.time()), reel_id),
             )
+            # Two copies of one video are one reel, so remember every file and not just the last.
+            self.db.execute("INSERT OR REPLACE INTO files (path, reel_id) VALUES (?, ?)", (file, reel_id))
+
+    def unreadable(self, file: str, changed: float, problem: str) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO files (path, changed, problem) VALUES (?, ?, ?)", (file, changed, problem)
+            )
+
+    def files(self) -> dict[str, dict]:
+        """Every video file already dealt with. One that could not be read is worth another try once it changes."""
+        old = {r["file"]: {"problem": None} for r in self._all("SELECT file FROM reels WHERE file IS NOT NULL")}
+        return old | {r["path"]: r for r in self._all("SELECT * FROM files")}
+
+    def named_in(self, text: str) -> str | None:
+        """The saved reel whose id is part of a file name."""
+        found = self._all(
+            "SELECT id FROM reels WHERE length(id) >= 11 AND url IS NOT NULL AND instr(?, id) ORDER BY length(id) DESC",
+            text,
+        )
+        return found[0]["id"] if found else None
 
     def unwatched(self, limit: int) -> list[dict]:
         return self._all(
@@ -179,15 +201,41 @@ class Store:
         """Take a draft for sending, once. Returns the comment it answers."""
         with self.db:
             taken = self.db.execute(
-                "UPDATE replies SET status = 'sending', draft = ? WHERE id = ? AND status = 'draft'", (text, reply_id)
+                "UPDATE replies SET status = 'sending', draft = ?, handled_at = ? WHERE id = ? AND status = 'draft'",
+                (text, int(time.time()), reply_id),
             ).rowcount
         if not taken:
             raise ValueError("This reply was already handled.")
         return self._all("SELECT comment_id FROM replies WHERE id = ?", reply_id)[0]["comment_id"]
 
+    def release(self, reply_id: int) -> None:
+        """Make a claimed reply a draft again."""
+        with self.db:
+            self.db.execute(
+                "UPDATE replies SET status = 'draft', handled_at = NULL WHERE id = ? AND status = 'sending'",
+                (reply_id,),
+            )
+
+    def resolve(self, reply_id: int, sent: bool) -> None:
+        """The person looked at the post and says whether an unconfirmed reply is there."""
+        found = self._all("SELECT status, handled_at FROM replies WHERE id = ?", reply_id)
+        if not found or found[0]["status"] != "sending":
+            raise ValueError("This reply was already handled.")
+        if time.time() - (found[0]["handled_at"] or 0) < 60:
+            raise ValueError("It may still be on its way. Look at the post again in a minute.")
+        if not sent:
+            self.release(reply_id)
+            return
+        with self.db:
+            self.db.execute("UPDATE replies SET status = 'sent' WHERE id = ?", (reply_id,))
+
     def discard(self, reply_id: int) -> None:
         with self.db:
-            self.db.execute("UPDATE replies SET status = 'discarded' WHERE id = ? AND status = 'draft'", (reply_id,))
+            done = self.db.execute(
+                "UPDATE replies SET status = 'discarded' WHERE id = ? AND status IN ('draft', 'discarded')", (reply_id,)
+            ).rowcount
+        if not done:
+            raise ValueError("This reply was already handled.")
 
     def handled(self) -> set[str]:
         return {r["comment_id"] for r in self._all("SELECT comment_id FROM replies")}

@@ -26,7 +26,7 @@ against a stand-in, not yet a live account.
 
 You can also import the list of everything you saved, from
 [Instagram's data export](https://accountscenter.instagram.com/info_and_permissions/dyi/), to keep links and creators
-with each video. Name a file after its link (`Dhix1kPBH4X.mp4`) and the two are matched.
+with each video. Ask for the JSON format: the HTML one gives links only. Name a file after its link (`Dhix1kPBH4X.mp4`) and the two are matched.
 
 ## Install
 
@@ -35,7 +35,7 @@ You need Python 3.11 or newer.
 ```sh
 git clone https://github.com/pratham7402-del/insta-saver
 cd insta-saver
-python3 -m venv .venv
+python3 -m venv .venv    # must be 3.11 or newer: check with python3 --version
 .venv/bin/pip install '.[speech]'
 claude mcp add --scope user insta-saver -- "$PWD/.venv/bin/insta-saver"
 mkdir -p ~/.claude/skills && cp -r skills/insta-saver ~/.claude/skills/
@@ -67,7 +67,7 @@ claude -p "Watch up to 10 new reels in my Insta Saver library and save their les
 Claude can read the comments on **your own** posts and draft answers. It has no tool to send them. You approve each one:
 
 ```sh
-.venv/bin/insta-saver connect    # once, with a token from your own Meta app
+.venv/bin/insta-saver connect    # with a token from your own Meta app; it lasts 60 days
 .venv/bin/insta-saver dashboard  # send, edit or discard each draft
 .venv/bin/insta-saver replies    # or do it in the terminal
 ```
@@ -76,6 +76,9 @@ This uses Meta's
 [official API](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login) and
 needs a Business or Creator account. The token needs `instagram_business_basic`, `instagram_business_manage_comments` and,
 for post numbers, `instagram_business_manage_insights`. It is stored in a file only you can read.
+
+If Instagram refuses a reply, it stays a draft. If its answer is lost, you are asked to look at the post, so that nothing is
+sent twice.
 
 ## What it will not do
 

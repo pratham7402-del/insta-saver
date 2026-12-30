@@ -1,7 +1,8 @@
 """The dashboard: a page served to this computer only.
 
 It can send replies, so it has to know that a person opened it. Every run has its own key, which arrives in the address
-the browser is opened with and is then kept as a cookie. Other websites, other computers and Claude do not get it.
+the browser is opened with and is then kept as a cookie. Other websites and other computers do not get it, and no tool
+shows it to Claude. A Claude that may run any command on this computer could still find it.
 """
 
 from __future__ import annotations
@@ -11,11 +12,11 @@ import mimetypes
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
 from functools import lru_cache
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -89,11 +90,13 @@ class _Page(BaseHTTPRequestHandler):
         self._send(status, json.dumps(data).encode(), "application/json")
 
     def _allowed(self) -> bool:
-        cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.server.cookie)
+        # Other programs on 127.0.0.1 share this header, and http.cookies gives up at the first odd value.
+        pairs = (part.strip().partition("=") for part in self.headers.get("Cookie", "").split(";"))
+        cookie = next((value for name, _, value in pairs if name == self.server.cookie), None)
         return (
             self.headers.get("Host") == self.server.host
             and cookie is not None
-            and secrets.compare_digest(cookie.value.encode(), self.server.key.encode())
+            and secrets.compare_digest(cookie.encode(), self.server.key.encode())
         )
 
     def do_GET(self) -> None:
@@ -114,6 +117,8 @@ class _Page(BaseHTTPRequestHandler):
             pass  # the browser stopped listening, as it does when skipping through a video
         except (ValueError, OSError) as error:
             self._json({"error": str(error)}, 404)
+        except sqlite3.Error as error:
+            self._json({"error": f"The library could not be read ({error})."}, 500)
 
     def _get(self, path: str) -> None:
         if path in ASSETS:
@@ -152,11 +157,11 @@ class _Page(BaseHTTPRequestHandler):
                 left -= len(chunk)
 
     def do_POST(self) -> None:
-        match = re.fullmatch(r"/api/replies/(\d+)/(send|discard)", self.path)
+        match = re.fullmatch(r"/api/replies/(\d{1,15})/(send|discard|was-sent|not-sent)", self.path)
         size = self.headers.get("Content-Length", "")
         if not self._allowed() or self.headers.get("Origin") != f"http://{self.server.host}":
             self._json({"error": "Not allowed"}, 403)
-        elif not match or not size.isdigit() or int(size) > 20_000:
+        elif not match or not (size.isascii() and size.isdigit()) or int(size) > 20_000:
             self._json({"error": "Bad request"}, 400)
         else:
             try:
@@ -164,10 +169,12 @@ class _Page(BaseHTTPRequestHandler):
                 with Store() as store:
                     if match[2] == "send":
                         instagram.send_draft(store, int(match[1]), str(data["text"]).strip())
-                    else:
+                    elif match[2] == "discard":
                         store.discard(int(match[1]))
+                    else:
+                        store.resolve(int(match[1]), match[2] == "was-sent")
                 self._json({"done": True})
-            except (ValueError, KeyError, TypeError, OSError) as error:
+            except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
                 self._json({"error": str(error)}, 400)
 
 
@@ -195,6 +202,12 @@ def start() -> str:
 
 
 def show(address: str) -> None:
-    """Open the browser from a separate process, because anything it prints would corrupt the MCP connection."""
+    """Open the browser from a separate process, because anything it prints would corrupt the MCP connection.
+
+    The address goes through stdin: a command's arguments can be read by every program on the computer.
+    """
     quiet = subprocess.DEVNULL
-    subprocess.Popen([sys.executable, "-m", "webbrowser", address], stdin=quiet, stdout=quiet, stderr=quiet)
+    code = "import sys, webbrowser; webbrowser.open(sys.stdin.read())"
+    process = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=quiet, stderr=quiet)
+    process.stdin.write(address.encode())
+    process.stdin.close()
