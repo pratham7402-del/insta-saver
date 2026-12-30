@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "saverecall"
+name = "insta-saver"
 version = "0.1.0"
 description = "MCP server that turns the reels you saved into lessons Claude can search, and drafts replies to your Instagram comments for you to approve"
 readme = "README.md"
@@ -17,10 +17,10 @@ speech = ["faster-whisper>=1.1"]
 dev = ["pytest", "ruff"]
 
 [project.scripts]
-saverecall = "saverecall.cli:main"
+insta-saver = "insta_saver.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/saverecall"]
+packages = ["src/insta_saver"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

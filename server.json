@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.pratham7402-del/saverecall",
-  "title": "saverecall",
+  "name": "io.github.pratham7402-del/insta-saver",
+  "title": "Insta Saver",
   "description": "Turns reels you saved into searchable lessons, with a dashboard and approved comment replies.",
-  "repository": { "url": "https://github.com/pratham7402-del/saverecall", "source": "github" },
+  "repository": { "url": "https://github.com/pratham7402-del/insta-saver", "source": "github" },
   "version": "0.1.0",
   "packages": [
-    { "registryType": "pypi", "identifier": "saverecall", "version": "0.1.0", "transport": { "type": "stdio" } }
+    { "registryType": "pypi", "identifier": "insta-saver", "version": "0.1.0", "transport": { "type": "stdio" } }
   ]
 }

@@ -46,7 +46,7 @@ def _scan(path: Path) -> tuple[list[float], list[np.ndarray], tuple[int, int], b
             start = frame.time if start is None else start
             now = frame.time - start
             if now > MAX_SECONDS:
-                raise ValueError("This video is longer than 15 minutes. saverecall is made for short videos.")
+                raise ValueError("This video is longer than 15 minutes. Insta Saver is made for short videos.")
             size = (frame.width, frame.height)
             if now + 1e-6 >= due:
                 times.append(now)
@@ -147,7 +147,7 @@ def watch(path: Path, frames: int = 24) -> Video:
 def _model():
     from faster_whisper import WhisperModel
 
-    return WhisperModel(os.environ.get("SAVERECALL_MODEL", "small"), device="cpu", compute_type="int8")
+    return WhisperModel(os.environ.get("INSTA_SAVER_MODEL", "small"), device="cpu", compute_type="int8")
 
 
 def speech_available() -> bool:

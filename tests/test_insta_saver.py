@@ -12,17 +12,17 @@ import numpy as np
 import pytest
 from mcp import Client
 
-from saverecall import cli, dashboard, importer, instagram, sample, video
-from saverecall.server import server
-from saverecall.store import Store
+from insta_saver import cli, dashboard, importer, instagram, sample, video
+from insta_saver.server import server
+from insta_saver.store import Store
 
 COLORS = [(200, 30, 30), (30, 200, 30), (30, 30, 200)]
 
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    monkeypatch.setenv("SAVERECALL_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("SAVERECALL_VIDEOS", str(tmp_path / "Reels"))
+    monkeypatch.setenv("INSTA_SAVER_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("INSTA_SAVER_VIDEOS", str(tmp_path / "Reels"))
     monkeypatch.setattr(video, "speech_available", lambda: False)
     (tmp_path / "Reels").mkdir()
     return tmp_path / "home"
@@ -266,7 +266,7 @@ def test_token_is_private(fake_instagram, home):
 
 
 def test_not_connected_is_explained():
-    with pytest.raises(RuntimeError, match="saverecall connect"):
+    with pytest.raises(RuntimeError, match="insta-saver connect"):
         call("my_posts")
 
 
@@ -387,8 +387,8 @@ def test_a_library_from_before_the_dashboard_still_opens(tmp_path):
 
 def test_sample_numbers_are_marked_and_separate(tmp_path, monkeypatch, visit):
     assert json.loads(visit("/api/library")[2])["sample"] is False
-    monkeypatch.setenv("SAVERECALL_HOME", str(tmp_path))
-    monkeypatch.setenv("SAVERECALL_SAMPLE", "1")
+    monkeypatch.setenv("INSTA_SAVER_HOME", str(tmp_path))
+    monkeypatch.setenv("INSTA_SAVER_SAMPLE", "1")
     sample.fill(tmp_path / "library.db")
     shown = json.loads(visit("/api/library")[2])
     assert (shown["sample"], shown["connected"], len(shown["reels"]) > 100) == (True, False, True)

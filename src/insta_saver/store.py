@@ -31,7 +31,7 @@ COMMON = set(
 
 
 def home() -> Path:
-    path = Path(os.environ.get("SAVERECALL_HOME") or Path.home() / ".saverecall").expanduser()
+    path = Path(os.environ.get("INSTA_SAVER_HOME") or Path.home() / ".insta-saver").expanduser()
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 

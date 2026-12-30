@@ -65,7 +65,9 @@ def replies() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="saverecall", description="Search what you learned from the reels you saved.")
+    parser = argparse.ArgumentParser(
+        prog="insta-saver", description="Search what your saved reels taught you."
+    )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server (the default)")
@@ -84,9 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import dashboard, sample
 
         if options.sample:
-            place = tempfile.mkdtemp(prefix="saverecall-sample-")
+            place = tempfile.mkdtemp(prefix="insta-saver-sample-")
             atexit.register(shutil.rmtree, place, True)
-            os.environ.update(SAVERECALL_HOME=place, SAVERECALL_VIDEOS=place, SAVERECALL_SAMPLE="1")
+            os.environ.update(INSTA_SAVER_HOME=place, INSTA_SAVER_VIDEOS=place, INSTA_SAVER_SAMPLE="1")
             sample.fill(Path(place) / "library.db")
         address = dashboard.start()
         print(f"Your dashboard: {address}\nOnly this computer can open it. Press Ctrl-C to close it.", flush=True)
@@ -97,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             print()
         return 0
     if not sys.stdin.isatty():
-        print(f"`saverecall {command}` needs a person at a terminal.", file=sys.stderr)
+        print(f"`insta-saver {command}` needs a person at a terminal.", file=sys.stderr)
         return 2
     try:
         return connect() if command == "connect" else replies()

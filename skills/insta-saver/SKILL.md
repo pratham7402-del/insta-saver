@@ -1,9 +1,9 @@
 ---
-name: saverecall
-description: Watch reels and short videos the user saved, keep what they teach, answer questions from them, and draft replies to comments on the user's own Instagram posts, using the saverecall MCP server. Use when the user mentions saved reels, learning from reels, "what did I save about", a reel breakdown, or answering their Instagram comments.
+name: insta-saver
+description: Watch reels and short videos the user saved, keep what they teach, answer questions from them, and draft replies to comments on the user's own Instagram posts, using the insta-saver MCP server. Use when the user mentions saved reels, learning from reels, "what did I save about", a reel breakdown, or answering their Instagram comments.
 ---
 
-# saverecall
+# Insta Saver
 
 ## Watch new reels
 

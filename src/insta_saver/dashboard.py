@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlparse
 from . import instagram, video
 from .store import Store
 
-WEB = files("saverecall") / "web"
+WEB = files("insta_saver") / "web"
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -52,7 +52,7 @@ def _library() -> dict:
             "folder": str(folder()).replace(str(Path.home()), "~", 1),
             "replies": store.replies(),
             "connected": instagram.connected(),
-            "sample": "SAVERECALL_SAMPLE" in os.environ,
+            "sample": "INSTA_SAVER_SAMPLE" in os.environ,
         }
 
 
@@ -105,7 +105,7 @@ class _Page(BaseHTTPRequestHandler):
                 self._send(303, b"", "text/plain", Location="/", Set_Cookie=cookie)
                 return
         if not self._allowed():
-            text = b"This dashboard is closed. Ask Claude to open it again, or run: saverecall dashboard"
+            text = b"This dashboard is closed. Ask Claude to open it again, or run: insta-saver dashboard"
             self._send(403, text, "text/plain")
             return
         try:
@@ -178,7 +178,7 @@ class _Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Page)
         self.key = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
-        self.cookie = f"saverecall_{self.server_port}"  # cookies are shared between ports
+        self.cookie = f"insta_saver_{self.server_port}"  # cookies are shared between ports
 
 
 @lru_cache(maxsize=1)

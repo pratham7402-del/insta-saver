@@ -161,7 +161,7 @@ const card = (title, link, ...inside) => {
 };
 const empty = (text) => make("p", { className: "empty", textContent: text });
 const howToStart = () => (data.waiting ? "Ask Claude: “Watch my new reels.”" : `Put videos in ${data.folder}, then ask Claude: “Watch my new reels.”`);
-const howToReply = () => (data.connected ? "Ask Claude: “Draft replies to my new comments.”" : "To answer comments, connect Instagram: run saverecall connect in a terminal.");
+const howToReply = () => (data.connected ? "Ask Claude: “Draft replies to my new comments.”" : "To answer comments, connect Instagram: run insta-saver connect in a terminal.");
 
 function compare(now, before) {
   const name = monthName(month - 1, { month: "long" });

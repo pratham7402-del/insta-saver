@@ -1,7 +1,7 @@
 """Meta's official Instagram API, for your own professional account.
 
 Reads your posts, their numbers and their comments. The only thing that can change anything is `reply`, which the MCP
-server never calls: it is used by `saverecall replies` and the dashboard, where a person approves each one.
+server never calls: it is used by `insta-saver replies` and the dashboard, where a person approves each one.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def connected() -> bool:
 def _token() -> str:
     path = home() / "instagram-token"
     if not path.is_file():
-        raise InstagramError("Instagram is not connected. The user can run `saverecall connect` in a terminal.")
+        raise InstagramError("Instagram is not connected. The user can run `insta-saver connect` in a terminal.")
     return path.read_text().strip()
 
 
