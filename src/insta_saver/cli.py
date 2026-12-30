@@ -65,9 +65,7 @@ def replies() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="insta-saver", description="Search what your saved reels taught you."
-    )
+    parser = argparse.ArgumentParser(prog="insta-saver", description="Search what your saved reels taught you.")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="run the MCP server (the default)")
