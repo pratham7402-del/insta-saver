@@ -8,42 +8,47 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="bar">
-    <h1>saverecall</h1>
-    <nav aria-label="Pages">
-      <a href="#lessons">Lessons</a>
-      <a href="#replies">Replies <span id="reply-count"></span></a>
-      <a href="#posts">Your posts</a>
-    </nav>
-    <input id="search" type="search" placeholder="Search your lessons" aria-label="Search your lessons" autocomplete="off">
-  </div>
-</header>
+<svg hidden>
+  <symbol id="house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="clapperboard" viewBox="0 0 24 24"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></symbol>
+  <symbol id="lightbulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="message-circle" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+  <symbol id="flame" viewBox="0 0 24 24"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></symbol>
+
+</svg>
+<aside>
+  <a class="logo" href="#home"><img src="icon.svg" alt="" width="36" height="36">saverecall</a>
+  <nav>
+    <a href="#home"><svg><use href="#house"/></svg>Home</a>
+    <a href="#reels"><svg><use href="#clapperboard"/></svg>Reels<b></b></a>
+    <a href="#skills"><svg><use href="#lightbulb"/></svg>Skills</a>
+    <a href="#replies"><svg><use href="#message-circle"/></svg>Replies<b></b></a>
+  </nav>
+  <p id="sample" hidden>Sample numbers, not real</p>
+</aside>
 <main>
-  <p id="problem" role="alert" hidden></p>
-  <section id="lessons" hidden>
-    <aside>
-      <h2>Topics</h2>
-      <p class="quiet" id="topics-note">Lessons in each. Choose one to filter.</p>
-      <ul id="topics"></ul>
-      <button class="link" id="more-topics" hidden></button>
-    </aside>
-    <div>
-      <p id="status" class="quiet" aria-live="polite"></p>
-      <div id="reels"></div>
-      <button class="link" id="more-reels" hidden>Show more reels</button>
+  <header>
+    <div><h1></h1><p id="about"></p></div>
+    <div id="month" role="group" aria-label="Month">
+      <button id="before" aria-label="Month before"><svg><use href="#chevron-left"/></svg></button>
+      <span aria-live="polite"></span>
+      <button id="after" aria-label="Month after"><svg><use href="#chevron-right"/></svg></button>
     </div>
-  </section>
-  <section id="replies" class="narrow" hidden></section>
-  <section id="posts" hidden></section>
+    <button id="theme"><svg><use/></svg></button>
+  </header>
+  <p id="problem" role="alert" hidden></p>
+  <div id="view"></div>
 </main>
+<div id="toast" role="status"><svg><use href="#check"/></svg><span></span><button>Undo</button></div>
 <dialog id="player" aria-label="Reel">
   <video controls playsinline></video>
-  <div>
-    <p id="said"></p>
-    <p id="proof" class="quiet"></p>
-    <button class="link" id="close">Close</button>
-  </div>
+  <div><p id="said"></p><button class="quiet" id="close">Close</button></div>
 </dialog>
 <script src="app.js"></script>
 </body>

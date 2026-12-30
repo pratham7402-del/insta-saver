@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS lessons (
 CREATE VIRTUAL TABLE IF NOT EXISTS lesson_words USING fts5(lesson, evidence, topic, tokenize='porter unicode61');
 CREATE TABLE IF NOT EXISTS replies (
     id INTEGER PRIMARY KEY, comment_id TEXT NOT NULL UNIQUE, username TEXT, comment TEXT, draft TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'draft', created_at INTEGER NOT NULL, sent_id TEXT
+    status TEXT NOT NULL DEFAULT 'draft', created_at INTEGER NOT NULL, sent_id TEXT, handled_at INTEGER
 );
 """
 COMMON = set(
@@ -41,6 +41,8 @@ class Store:
         self.db = sqlite3.connect(path or home() / "library.db", timeout=20)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        if "handled_at" not in {c["name"] for c in self._all("PRAGMA table_info(replies)")}:
+            self.db.execute("ALTER TABLE replies ADD COLUMN handled_at INTEGER")  # libraries made before the dashboard
 
     def __enter__(self) -> Store:
         return self
@@ -122,7 +124,7 @@ class Store:
             return []
         match = " OR ".join(f'"{w}"*' for w in words)
         return self._all(
-            "SELECT l.id, l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.file "
+            "SELECT l.lesson, l.evidence, l.topic, l.at, r.id AS reel_id, r.author, r.url, r.file "
             "FROM lesson_words JOIN lessons l ON l.id = lesson_words.rowid JOIN reels r ON r.id = l.reel_id "
             "WHERE lesson_words MATCH ? ORDER BY bm25(lesson_words) LIMIT ?",
             match,
@@ -149,7 +151,7 @@ class Store:
             "WHERE watched_at IS NOT NULL ORDER BY watched_at DESC, id"
         )
         lessons: dict[str, list[dict]] = {}
-        for lesson in self._all("SELECT id, reel_id, at, lesson, evidence, topic FROM lessons ORDER BY at, id"):
+        for lesson in self._all("SELECT id, reel_id, at, lesson, evidence, topic, created_at FROM lessons ORDER BY at"):
             lessons.setdefault(lesson.pop("reel_id"), []).append(lesson)
         return [{**reel, "lessons": lessons.get(reel["id"], [])} for reel in reels]
 
@@ -170,9 +172,8 @@ class Store:
     def drafts(self) -> list[dict]:
         return self._all("SELECT * FROM replies WHERE status = 'draft' ORDER BY id")
 
-    def unconfirmed(self) -> list[dict]:
-        """Replies that were sent off, but whose answer from Instagram never came back."""
-        return self._all("SELECT id, username, comment, draft FROM replies WHERE status = 'sending' ORDER BY id")
+    def replies(self) -> list[dict]:
+        return self._all("SELECT * FROM replies ORDER BY id DESC")
 
     def claim(self, reply_id: int, text: str) -> str:
         """Take a draft for sending, once. Returns the comment it answers."""
@@ -194,5 +195,6 @@ class Store:
     def mark(self, reply_id: int, status: str, draft: str, sent_id: str | None = None) -> None:
         with self.db:
             self.db.execute(
-                "UPDATE replies SET status = ?, draft = ?, sent_id = ? WHERE id = ?", (status, draft, sent_id, reply_id)
+                "UPDATE replies SET status = ?, draft = ?, sent_id = ?, handled_at = ? WHERE id = ?",
+                (status, draft, sent_id, int(time.time()), reply_id),
             )

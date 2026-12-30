@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from mcp import Client
 
-from saverecall import cli, dashboard, importer, instagram, video
+from saverecall import cli, dashboard, importer, instagram, sample, video
 from saverecall.server import server
 from saverecall.store import Store
 
@@ -328,14 +328,12 @@ def visit(clip):
 
 
 def test_dashboard_shows_the_library(visit, clip):
-    for path in ("/", "/app.js", "/style.css", "/archivo.woff2"):
+    for path in ("/", "/app.js", "/style.css", "/icon.svg", "/jakarta-400.woff2"):
         assert visit(path)[0] == 200
     library = json.loads(visit("/api/library")[2])
     reel = library["reels"][0]
     assert (reel["id"], reel["name"], reel["playable"], library["waiting"]) == ("AbCdEfGhIjK", "clip", True, 0)
-    assert json.loads(visit("/api/search?q=results")[2]) == [reel["lessons"][0]["id"]]
-    status, headers, picture = visit("/strip/AbCdEfGhIjK")
-    assert (status, headers["Content-Type"], picture[:2]) == (200, "image/jpeg", b"\xff\xd8")
+    assert reel["lessons"][0]["created_at"] >= reel["watched_at"]
     whole = clip.read_bytes()
     assert visit("/video/AbCdEfGhIjK")[2] == whole
     status, headers, part = visit("/video/AbCdEfGhIjK", Range="bytes=100-199")
@@ -343,7 +341,7 @@ def test_dashboard_shows_the_library(visit, clip):
     assert visit("/video/AbCdEfGhIjK", Range=f"bytes={len(whole)}-")[0] == 416
     assert visit("/video/unknown")[0] == visit("/../../etc/hosts")[0] == 404
     clip.unlink()
-    assert visit("/video/AbCdEfGhIjK")[0] == visit("/strip/AbCdEfGhIjK")[0] == 404
+    assert visit("/video/AbCdEfGhIjK")[0] == 404
 
 
 def test_dashboard_sends_only_for_the_person_using_it(visit, fake_instagram):
@@ -356,6 +354,8 @@ def test_dashboard_sends_only_for_the_person_using_it(visit, fake_instagram):
     assert not [r for r in fake_instagram if r[0] == "POST"]
     assert visit(path, {"text": "Thank you!"})[0] == 200
     assert visit(path, {"text": "Again"})[0] == 400
+    reply = json.loads(visit("/api/library")[2])["replies"][0]
+    assert (reply["status"], reply["draft"], reply["handled_at"] >= reply["created_at"]) == ("sent", "Thank you!", True)
     assert [r[2] for r in fake_instagram if r[0] == "POST"] == [{"message": ["Thank you!"]}]
 
 
@@ -374,3 +374,21 @@ def test_a_draft_is_kept_when_instagram_is_not_connected():
         with pytest.raises(instagram.InstagramError, match="not connected"):
             instagram.send_draft(store, draft, "hello")
         assert len(store.drafts()) == 1
+
+
+def test_a_library_from_before_the_dashboard_still_opens(tmp_path):
+    path = tmp_path / "old.db"
+    with Store(path) as store:
+        store.db.execute("ALTER TABLE replies DROP COLUMN handled_at")
+    with Store(path) as store:
+        store.discard(store.add_draft("17800000000000001", "fan", "hi", "hello"))
+        assert store.replies()[0]["status"] == "discarded"
+
+
+def test_sample_numbers_are_marked_and_separate(tmp_path, monkeypatch, visit):
+    assert json.loads(visit("/api/library")[2])["sample"] is False
+    monkeypatch.setenv("SAVERECALL_HOME", str(tmp_path))
+    monkeypatch.setenv("SAVERECALL_SAMPLE", "1")
+    sample.fill(tmp_path / "library.db")
+    shown = json.loads(visit("/api/library")[2])
+    assert (shown["sample"], shown["connected"], len(shown["reels"]) > 100) == (True, False, True)

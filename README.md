@@ -10,6 +10,8 @@ You saved hundreds of reels. saverecall lets Claude watch them, keep what they t
 
 Every lesson keeps its evidence: which reel, which second, and what was said or shown there.
 
+![The dashboard, with sample numbers](docs/dashboard.png)
+
 **Status: early.** Watching, lessons and search are tested. The Instagram part follows Meta's documentation and is tested
 against a stand-in, not yet a live account.
 
@@ -43,9 +45,9 @@ install `.` instead of `'.[speech]'` to go without.
 
 ### Dashboard
 
-Ask Claude to "open my saverecall dashboard", or run `.venv/bin/saverecall dashboard`. Each reel is a strip of film, marked
-at the seconds its lessons came from. Click a lesson to play that moment. You can filter by topic, search, see how your
-own posts did, and send or discard drafted replies.
+Ask Claude to "open my saverecall dashboard", or run `.venv/bin/saverecall dashboard`. For each month it shows the
+days you had reels watched, how your skills add up, what they are about, and the replies waiting for you. Click a day or a topic to
+see what is behind it, play the second a skill came from, and send, edit or discard replies. To look around first, add `--sample`.
 
 It runs on your computer and nothing is uploaded. Every run has its own key, so other websites and other computers cannot
 open it.
@@ -100,4 +102,4 @@ for post numbers, `instagram_business_manage_insights`. It is stored in a file o
 To analyse a single link in more depth, see [watchreel](https://github.com/chevgan/watchreel). To publish and manage
 accounts, see [instagram-mcp](https://github.com/adelaidasofia/instagram-mcp).
 
-MIT licensed; the Archivo font is under the SIL Open Font License. Not affiliated with Meta or Instagram.
+MIT licensed; the Plus Jakarta Sans font is under the SIL Open Font License and the Lucide icons are under the ISC License. Not affiliated with Meta or Instagram.

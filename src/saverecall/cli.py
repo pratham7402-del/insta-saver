@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import getpass
+import os
+import shutil
 import sys
+import tempfile
 import threading
+from pathlib import Path
 
 from . import __version__, instagram
 from .store import Store
@@ -66,16 +71,23 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("serve", help="run the MCP server (the default)")
     commands.add_parser("connect", help="connect your own Instagram professional account")
     commands.add_parser("replies", help="approve, edit or discard drafted replies")
-    commands.add_parser("dashboard", help="open your library and drafted replies in the browser")
-    command = parser.parse_args(argv).command or "serve"
+    board = commands.add_parser("dashboard", help="open your numbers and drafted replies in the browser")
+    board.add_argument("--sample", action="store_true", help="show made-up numbers, to see what it looks like")
+    options = parser.parse_args(argv)
+    command = options.command or "serve"
     if command == "serve":
         from .server import server
 
         server.run()
         return 0
     if command == "dashboard":
-        from . import dashboard
+        from . import dashboard, sample
 
+        if options.sample:
+            place = tempfile.mkdtemp(prefix="saverecall-sample-")
+            atexit.register(shutil.rmtree, place, True)
+            os.environ.update(SAVERECALL_HOME=place, SAVERECALL_VIDEOS=place, SAVERECALL_SAMPLE="1")
+            sample.fill(Path(place) / "library.db")
         address = dashboard.start()
         print(f"Your dashboard: {address}\nOnly this computer can open it. Press Ctrl-C to close it.", flush=True)
         dashboard.show(address)

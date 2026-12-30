@@ -143,36 +143,6 @@ def watch(path: Path, frames: int = 24) -> Video:
     return Video(round(seconds, 1), width, height, cuts, _sheets(picked), [round(t, 1) for t, _ in picked], audio)
 
 
-def strip(path: Path, height: int = 190) -> bytes:
-    """One JPEG: frames side by side, each from the middle of its equal share of the video."""
-    try:
-        with av.open(str(path)) as media:
-            stream = media.streams.video[0]
-            stream.codec_context.thread_type = "AUTO"
-            wide, tall = stream.codec_context.width, stream.codec_context.height
-            begin = float((stream.start_time or 0) * stream.time_base)
-            seconds = (
-                float(stream.duration * stream.time_base) if stream.duration else (media.duration or 0) / av.time_base
-            )
-            count = min(18, max(5, round(10 * tall / wide)))
-            cell = round(height * wide / tall)
-            sheet = Image.new("RGB", (cell * count, height), "black")
-            for n in range(count):
-                wanted = begin + (n + 0.5) * seconds / count
-                media.seek(int(wanted / stream.time_base), stream=stream)  # lands on the key frame before it
-                frame = None
-                for frame in media.decode(stream):
-                    if frame.time is None or frame.time >= wanted:
-                        break
-                if frame:
-                    sheet.paste(frame.to_image(width=cell, height=height), (n * cell, 0))
-    except av.error.FFmpegError as error:
-        raise ValueError(f"This file could not be read as a video ({error}).") from error
-    out = io.BytesIO()
-    sheet.save(out, "JPEG", quality=80)
-    return out.getvalue()
-
-
 @lru_cache(maxsize=1)
 def _model():
     from faster_whisper import WhisperModel

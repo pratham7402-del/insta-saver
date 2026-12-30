@@ -6,9 +6,9 @@ the browser is opened with and is then kept as a cookie. Other websites, other c
 
 from __future__ import annotations
 
-import hashlib
 import json
 import mimetypes
+import os
 import re
 import secrets
 import subprocess
@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import instagram, video
-from .store import Store, home
+from .store import Store
 
 WEB = files("saverecall") / "web"
 ASSETS = {
@@ -30,13 +30,12 @@ ASSETS = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
-    "/archivo.woff2": ("archivo.woff2", "font/woff2"),
+    **{f"/jakarta-{n}.woff2": (f"jakarta-{n}.woff2", "font/woff2") for n in (400, 500, 600, 700)},
 }
 RULES = (
     "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-_one_strip = threading.Lock()
 
 
 def _library() -> dict:
@@ -49,12 +48,11 @@ def _library() -> dict:
             reel["name"], reel["playable"] = path.stem, path.is_file()
         return {
             "reels": reels,
-            "topics": store.topics(),
             "waiting": len(videos_to_watch(store)),
             "folder": str(folder()).replace(str(Path.home()), "~", 1),
-            "drafts": store.drafts(),
-            "unconfirmed": store.unconfirmed(),
+            "replies": store.replies(),
             "connected": instagram.connected(),
+            "sample": "SAVERECALL_SAMPLE" in os.environ,
         }
 
 
@@ -64,17 +62,6 @@ def _file(reel_id: str) -> Path:
     if path.suffix.lower() not in video.VIDEO_TYPES or not path.is_file():
         raise ValueError("The video has been moved or deleted.")
     return path
-
-
-def _strip(reel_id: str) -> bytes:
-    path = _file(reel_id)
-    stamp = f"{path}:{path.stat().st_mtime_ns}"
-    saved = home() / "strips" / (hashlib.sha256(stamp.encode()).hexdigest()[:20] + ".jpg")
-    with _one_strip:  # one at a time, so a long page does not take over the computer
-        if not saved.is_file():
-            saved.parent.mkdir(mode=0o700, exist_ok=True)
-            saved.write_bytes(video.strip(path))
-    return saved.read_bytes()
 
 
 class _Page(BaseHTTPRequestHandler):
@@ -122,27 +109,18 @@ class _Page(BaseHTTPRequestHandler):
             self._send(403, text, "text/plain")
             return
         try:
-            self._get(url.path, parse_qs(url.query))
+            self._get(url.path)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the browser stopped listening, as it does when skipping through a video
         except (ValueError, OSError) as error:
             self._json({"error": str(error)}, 404)
 
-    def _get(self, path: str, query: dict[str, list[str]]) -> None:
+    def _get(self, path: str) -> None:
         if path in ASSETS:
             name, kind = ASSETS[path]
             self._send(200, (WEB / name).read_bytes(), kind)
         elif path == "/api/library":
             self._json(_library())
-        elif path == "/api/search":
-            with Store() as store:
-                self._json([found["id"] for found in store.search(query.get("q", [""])[0][:200], 500)])
-        elif path == "/api/posts":
-            from .server import posts_with_numbers
-
-            self._json(posts_with_numbers(12))
-        elif match := re.fullmatch(r"/strip/([\w-]+)", path):
-            self._send(200, _strip(match[1]), "image/jpeg", Cache_Control="private, max-age=3600")
         elif match := re.fullmatch(r"/video/([\w-]+)", path):
             self._video(_file(match[1]))
         else:
